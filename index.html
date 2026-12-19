@@ -1,0 +1,72 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Joaco de kid</title>
+<style>
+body{margin:0;height:100dvh;overflow:hidden;background:radial-gradient(ellipse,#fff,#d4d5d3);font:13px Arial,sans-serif;color:#212222;display:grid;grid-template-rows:auto minmax(0,1fr) auto;text-align:center;user-select:none}
+header{padding-top:max(16px,env(safe-area-inset-top));font-weight:700;letter-spacing:2px;font-size:10px}
+h1{font-size:24px;letter-spacing:-1px;margin:4px 0}main{position:relative;touch-action:none;cursor:grab}main:active{cursor:grabbing}canvas{position:absolute;inset:0;width:100%;height:100%}
+footer{padding:6px 4px max(14px,env(safe-area-inset-bottom))}nav{margin-top:10px;display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+button{background:#212224;color:white;border:none;border-radius:30px;font:bold 13px Arial;padding:13px clamp(10px,3vw,19px);touch-action:manipulation}
+button:active,button[aria-pressed=true]{background:#a13327}
+@media(max-height:500px){header{position:absolute;left:14px;z-index:2;pointer-events:none}#info{display:none}footer{padding:0 0 5px}}
+</style>
+<header>ABRILA / CHARACTER LAB<h1>Joaco de kid</h1></header>
+<main></main><footer><span id="info" role="status">Cargando modelo…</span><nav><button>Cuerpo</button><button>Cara</button><button>Perfil</button><button aria-pressed="false">Girar</button></nav></footer>
+<script type="importmap">{"imports":{"three":"./three.js","utils":"./utils.js","loader":"./loader.js"}}</script>
+<script type="module">
+import * as T from 'three'
+import {GLTFLoader} from 'loader'
+const box=document.querySelector('main'),info=document.querySelector('#info'),buttons=document.querySelectorAll('button')
+const r=new T.WebGLRenderer({antialias:true,alpha:true}),s=new T.Scene(),c=new T.OrthographicCamera()
+box.append(r.domElement)
+s.add(new T.HemisphereLight(0xffffff,0xe2d7ce,1.85))
+// Misma luz principal y relleno frontal que en la vista individual del lab.
+for(const [color,power,x,y,z] of [[0xffffff,1.28,5,4,3],[0xeaf2ff,.84,5,2,-4]]){
+ const l=new T.DirectionalLight(color,power);l.position.set(x,y,z);s.add(l)
+}
+let yaw=Math.PI/2,pitch=0,h=0,span=1.5,auto=false,ratio=1,last=0
+const clamp=T.MathUtils.clamp
+function draw(){
+ const half=span/2*Math.max(1,.49/ratio)
+ Object.assign(c,{left:-half*ratio,right:half*ratio,top:half,bottom:-half})
+ c.position.set(4*Math.sin(yaw)*Math.cos(pitch),h+4*Math.sin(pitch),4*Math.cos(yaw)*Math.cos(pitch))
+ c.lookAt(0,h,0);c.updateProjectionMatrix();r.render(s,c)
+}
+new ResizeObserver(()=>{
+ ratio=box.clientWidth/box.clientHeight;r.setPixelRatio(Math.min(devicePixelRatio,2));r.setSize(box.clientWidth,box.clientHeight,false);draw()
+}).observe(box)
+function spin(on){auto=on;buttons[3].ariaPressed=String(on);buttons[3].textContent=on?'Pausar':'Girar'
+ last=performance.now();r.setAnimationLoop(on?now=>{yaw+=.00065*Math.min(50,now-last);last=now;draw()}:null)}
+buttons.forEach((b,i)=>b.onclick=()=>{
+ if(i===3)return spin(!auto)
+ spin(false);pitch=0;yaw=i===2?0:Math.PI/2;span=i===0?1.5:.46;h=i===0?0:.50;draw()
+})
+const pts=new Map()
+function pair(){const [a,b]=pts.values();return [Math.hypot(a.x-b.x,a.y-b.y),(a.y+b.y)/2]}
+function zoom(f,y,pan=0){
+ const prev=span;span=clamp(span*f,.22,1.8)
+ h=clamp(h+((.5-y/box.clientHeight)*(prev-span)+pan*span/box.clientHeight)*Math.max(1,.49/ratio),-.7,.7)
+}
+box.onpointerdown=e=>{spin(false);box.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)}
+box.onlostpointercapture=box.onpointercancel=box.onpointerup=e=>pts.delete(e.pointerId)
+box.onpointermove=e=>{
+ const old=pts.get(e.pointerId);if(!old)return
+ const prev=pts.size===2&&pair();pts.set(e.pointerId,e)
+ if(prev){const [d,y]=pair();zoom(prev[0]/Math.max(1,d),y-box.offsetTop,y-prev[1])}
+ else{yaw-=(e.x-old.x)*.009;pitch=clamp(pitch+(e.y-old.y)*.006,-1.5,1.5)}
+ draw()
+}
+box.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0017),e.clientY-box.offsetTop);draw()}
+try{
+ const parts=await Promise.all([0,1].map(async n=>{
+   const res=await fetch('./parte'+n+'.bin')
+   if(!res.ok) throw Error('Falta parte '+n)
+   return res.arrayBuffer()
+ }))
+ const g=await new GLTFLoader().parseAsync(await new Blob(parts).arrayBuffer(),'./')
+ g.scene.traverse(o=>{if(o.isMesh){o.material.side=T.DoubleSide;o.material.metalness=0}})
+ const bounds=new T.Box3().setFromObject(g.scene,true)
+ g.scene.scale.multiplyScalar(1.4/(bounds.max.y-bounds.min.y))
+ g.scene.position.y=-(bounds.min.y+bounds.max.y)*g.scene.scale.y/2
+ s.add(g.scene);draw();info.textContent='Arrastrá para mover · Pellizcá para acercar'
+}catch(err){info.textContent='No se pudo cargar. Volvé a abrir el visor.';console.error(err)}
+</script></html>
